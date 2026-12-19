@@ -1,0 +1,7 @@
+# downloads kept so a stopped city build can resume (large; rebuilt on demand)
+cache/
+*.log
+__pycache__/
+# cities you build yourself stay on your computer; only the example city is in the repo
+web/cities/*/
+!web/cities/auckland/

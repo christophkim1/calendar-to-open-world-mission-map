@@ -1,0 +1,7 @@
+Paste these into the repository's "About" box on GitHub (the gear icon next to About). Delete this file afterwards if you like.
+
+Description (GitHub allows up to 350 characters):
+Turn your calendar events into missions like in any open-world game! See your week's places on a real city map. Works with Google, Outlook & iCloud. City-sized by default, expandable. Not affiliated with any game publisher.
+
+Topics:
+calendar, map, maplibre, openstreetmap, ical, self-hosted, game-ui, python, javascript
