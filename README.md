@@ -54,7 +54,7 @@ Read this first, so you know what it can and can't do.
    - Windows: double-click **`start.bat`**
    - Mac / Linux: run **`./start.sh`** in a terminal
    Your browser opens at `http://localhost:8080`. Keep the small window open while you use the map.
-4. **Set up your map** (the box that appears, or press **H** later):
+4. **Set up your map** (the box that appears, or press **H** or the cog button later):
    1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
       and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
    2. **Your calendar**: paste your private calendar link (required; see below). No link yet? Tick **demo events** to try it first.
@@ -118,7 +118,7 @@ Please be gentle with the free OpenStreetMap servers: build the cities you need,
 | **P** | Add a place by typing its address |
 | **Right-click** or the pink **+** | Add a place by clicking the map |
 | **R** / **V** | Recenter / switch 2D and 3D view |
-| **H** | Set up: city, calendar, home and work, hidden events |
+| **H** or the cog button | Set up: city, calendar, home and work, hidden events |
 | **Esc** | Close whatever is open |
 
 Hover an icon for its info; click it for the full card and links. Ended events drop off the map automatically.

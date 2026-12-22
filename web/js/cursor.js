@@ -4,7 +4,7 @@
 {
   const fine = matchMedia('(hover: hover) and (pointer: fine)');
   const cur = document.getElementById('cursor');
-  const UI = '#rail, #add-place, #side, #top, #hints, #card, #pcard, #setup, #place-dlg, #confirm-dlg, #status, #credit, #street';
+  const UI = '#rail, #open-settings, #add-place, #side, #top, #hints, #card, #pcard, #setup, #place-dlg, #confirm-dlg, #status, #credit, #street';
   const ICONS = '.pin .face, .spot';
   const R = 20;                       // outer radius of the ring, in px
   let locked = null;                  // the icon element the ring is locked onto

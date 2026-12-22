@@ -150,10 +150,13 @@ body.picking #map{cursor:crosshair}body.picking .maplibregl-canvas-container{cur
 .key .mouse .body{fill:#fff}
 .key .mouse .rb{fill:var(--pink);stroke:none}
 /* pink "add a place" square under the rail */
-#add-place{all:unset;position:fixed;z-index:6;left:12px;top:300px;box-sizing:border-box;cursor:pointer;width:40px;height:40px;display:grid;place-items:center;background:var(--pink);border-radius:3px}
-#add-place svg{width:25px;height:25px;fill:#0d0f14}
+#add-place,#open-settings{all:unset;position:fixed;z-index:6;left:60px;top:300px;box-sizing:border-box;cursor:pointer;width:40px;height:40px;display:grid;place-items:center;background:var(--pink);border-radius:3px}
+#open-settings{left:12px;background:var(--hud-solid)}
+#add-place svg,#open-settings svg{width:25px;height:25px;fill:#0d0f14}
+#open-settings svg{fill:var(--ink)}
+#open-settings:hover svg{fill:var(--pink)}
 #add-place:hover{filter:brightness(1.08)}
-#add-place:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#add-place:focus-visible,#open-settings:focus-visible{outline:2px solid #fff;outline-offset:3px}
 #place-form label.required{color:var(--pink);font-weight:500}
 /* icons: big, thick glyphs filling their box, and a black outline round every box (like the game's blips) */
 /* the face is rotated -45deg, so the shadow offset is rotated back (-2.12px, 2.12px) to fall straight down */
@@ -285,9 +288,10 @@ body.revealing #card,body.revealing #pcard{display:none!important}
 /* hide an event from the map (in its info box) */
 #card .links button{all:unset;cursor:pointer;font:600 15px/1 "Barlow Condensed",sans-serif;text-transform:uppercase;padding:8px 12px;border-radius:2px;background:transparent;color:#f4f6f8;border:1px solid rgba(255,255,255,.4)}
 #card .links button:focus-visible{outline:2px solid var(--pink)}
-/* the pink + square: its name appears beside it on hover, so it's clear what it does */
-#add-place .tip{position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;font:700 18px/1 "Barlow Condensed",sans-serif;text-transform:uppercase;color:#fff;-webkit-text-stroke:4px #0d0f14;paint-order:stroke fill}
-#add-place:hover .tip,#add-place:focus-visible .tip{opacity:1}
+/* the settings and pink + squares: the name appears beside them on hover, so it's clear what they do */
+#add-place .tip,#open-settings .tip{position:absolute;left:calc(100% + 10px);top:50%;transform:translateY(-50%);white-space:nowrap;pointer-events:none;opacity:0;transition:opacity .12s;font:700 18px/1 "Barlow Condensed",sans-serif;text-transform:uppercase;color:#fff;-webkit-text-stroke:4px #0d0f14;paint-order:stroke fill}
+#open-settings .tip{left:calc(100% + 58px)}   /* clear of the + beside it */
+#add-place:hover .tip,#add-place:focus-visible .tip,#open-settings:hover .tip,#open-settings:focus-visible .tip{opacity:1}
 body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#0d0f14}
 @media(max-height:640px) and (min-width:601px){#street{left:76px}}
 @media(max-width:600px){#side{width:100vw;padding-left:56px}#card{left:16px;right:16px;top:auto;bottom:16px;width:auto}}
@@ -306,6 +310,7 @@ body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#
 </header>
 
 <nav id="rail" class="hud" aria-label="Mission categories"></nav>
+<button type="button" id="open-settings" class="hud" aria-label="Settings: city, calendar, home and work, hidden events"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7.3 7.3 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg><span class="tip" aria-hidden="true">Settings</span></button>
 <button type="button" id="add-place" class="hud" aria-label="Add a place: save a spot you go to often (or right-click the map)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></svg><span class="tip" aria-hidden="true">Add a place you go often</span></button>
 
 <div id="street" class="hud" aria-live="polite"></div>

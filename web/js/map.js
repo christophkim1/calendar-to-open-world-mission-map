@@ -51,9 +51,9 @@
   rail.innerHTML = [['main', 'Main missions'], ['side', 'Side missions'], ['else', 'Other'], ['places', 'Your places'], ['confirm', 'Confirmation needed']].map(([g, label]) =>
     `<button type="button" class="group-btn${g === 'confirm' ? ' alert' : ''}" data-group="${g}" aria-expanded="false" aria-controls="side"${g === 'confirm' ? ' hidden' : ''}>` +
     `${svg(g)}<span class="g-label">${label}</span><span class="g-count" id="count-${g}"></span></button>`).join('');
-  // the pink "add a place" square, on its own just under the rail
-  const addBtn = document.getElementById('add-place');
-  const placeAdd = () => { addBtn.style.top = (rail.getBoundingClientRect().bottom + 8) + 'px'; };
+  // the settings square and the pink "add a place" square, side by side just under the rail
+  const underRail = ['open-settings', 'add-place'].map(id => document.getElementById(id));
+  const placeAdd = () => { for (const b of underRail) b.style.top = (rail.getBoundingClientRect().bottom + 8) + 'px'; };
   placeAdd(); addEventListener('resize', placeAdd); document.fonts?.ready.then(placeAdd);
   new ResizeObserver(placeAdd).observe(rail);
 

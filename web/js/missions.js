@@ -646,6 +646,7 @@
     await loadCities();
     watchBuild();
   }
+  $('open-settings').addEventListener('click', openSetup);
   $('setup-cancel').addEventListener('click', () => dlg.classList.remove('open'));
   $('setup-form').addEventListener('submit', async ev => {
     ev.preventDefault();
