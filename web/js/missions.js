@@ -9,10 +9,18 @@
 
   // ---------- settings (home / work / calendar), saved in the page's private storage ----------
   let db = null, uid = null;
-  let settings = { home: null, work: null, calendars: [], email: '', demo: false };
+  // home, work and confirmed suburbs belong to one city (settings.byCity[slug]); calendars, email, demo and
+  // hidden events are the same whichever city you're looking at
+  const SLUG = window.CITY.slug;
+  let settings = { home: null, work: null, confirmed: {}, calendars: [], email: '', demo: false, hidden: {}, byCity: {} };
   const LS = 'mm-settings';
   async function loadSettings() {
     try { const s = JSON.parse(localStorage.getItem(LS) || 'null'); if (s) settings = { ...settings, ...s }; } catch {}
+    if ((settings.home || settings.work) && !settings.byCity?.[SLUG] && SLUG === 'auckland')      // saved before cities had their own
+      settings.byCity = { ...settings.byCity, auckland: { home: settings.home, work: settings.work, confirmed: settings.confirmed } };
+    const mine = settings.byCity?.[SLUG] || {};
+    settings.home = mine.home || null; settings.work = mine.work || null; settings.confirmed = mine.confirmed || {};
+    settings.hidden = settings.hidden || {};
     try {
       const [d, u] = await Promise.all([use('db'), use('user')]);
       if (d && u) {
@@ -23,7 +31,9 @@
     } catch (e) { console.warn('settings storage unavailable', e); }
   }
   async function saveSettings() {
-    try { localStorage.setItem(LS, JSON.stringify(settings)); } catch {}
+    settings.byCity = { ...settings.byCity, [SLUG]: { home: settings.home, work: settings.work, confirmed: settings.confirmed } };
+    const { home, work, confirmed, ...keep } = settings;
+    try { localStorage.setItem(LS, JSON.stringify(keep)); } catch {}
     if (db && uid) {
       try { await db.collection('data/users/' + uid).doc('settings').set({ ...settings }); } catch (e) { console.warn(e); }
     }
@@ -237,6 +247,7 @@
     const list = [];
     for (const e of events) {
       if (e.eventType === 'WORKING_LOCATION') continue;
+      if (settings.hidden[e.id] || settings.hidden['uid:' + e.uid]) continue;        // hidden from the map (H to show again)
       const start = parseDate(e.start), end = parseDate(e.end || e.start), allDay = !e.start.dateTime;
       const where = await placeEvent(e, events);
       const cat = categoryOf(e, where.cat);
@@ -287,7 +298,7 @@
     const place = (el, lon, lat, onClick, onHover) => {
       const key = `${lon.toFixed(4)},${lat.toFixed(4)}`;
       const n = spots.get(key) || 0; spots.set(key, n + 1);
-      const offset = n ? [Math.cos(n * 2.1) * 16.5, Math.sin(n * 2.1) * 16.5] : [0, 0];   // fan out pins on the same spot
+      const offset = n ? [Math.cos(n * 2.1) * 22, Math.sin(n * 2.1) * 22] : [0, 0];   // fan out pins on the same spot
       const label = el.getAttribute('aria-label');
       const mk = new maplibregl.Marker({ element: el, anchor: 'bottom', offset }).setLngLat([lon, lat]).addTo(map);
       if (label) el.setAttribute('aria-label', label);   // the map library overwrites it with "Map marker"; no title, so no browser tooltip over the info box
@@ -341,13 +352,28 @@
       if (m.pinned) links.push(`<a href="https://www.google.com/maps/dir/?api=1&destination=${m.where.lat},${m.where.lon}" target="_blank" rel="noopener">Set destination</a>`);
       if (/^https:\/\//.test(e.htmlLink || '')) links.push(`<a href="${esc(e.htmlLink)}" target="_blank" rel="noopener">Open in Google Calendar</a>`);
       if (/^https:\/\//.test(e.hangoutLink || '')) links.push(`<a href="${esc(e.hangoutLink)}" target="_blank" rel="noopener">Join meeting</a>`);
-      if (links.length) html += `<p class="links">${links.join('')}</p>`;
+      links.push(`<button type="button" data-hide="one">Hide from map</button>`);
+      if (e.uid && missions.filter(x => x.e.uid === e.uid).length > 1) links.push(`<button type="button" data-hide="all">Hide all repeats</button>`);
+      html += `<p class="links">${links.join('')}</p>`;
     }
     card.innerHTML = html;
     card.className = `hud on ${m.declined ? 'declined' : m.group === 'main' ? 'today' : 'later'}`;
     window.MMBox.open(card, m.pinned && m.el?.isConnected ? m.el : null);
   }
   const hideCard = () => { card.className = 'hud'; };
+  // "Hide from map": this event (or every repeat of it) is left off the map and sidebar; show it again in setup (H)
+  card.addEventListener('click', async ev => {
+    const b = ev.target.closest('button[data-hide]');
+    if (!b || !selected) return;
+    const e = selected.e, when = selected.allDay ? fmtDay(selected.start) : `${fmtDay(selected.start)} ${fmtTime(selected.start)}`;
+    if (b.dataset.hide === 'all') settings.hidden['uid:' + e.uid] = { title: e.summary || 'Untitled event', when: 'every repeat' };
+    else settings.hidden[e.id] = { title: e.summary || 'Untitled event', when };
+    selected = null; hideCard();
+    await saveSettings();
+    missions = missions.filter(m => !(settings.hidden[m.e.id] || settings.hidden['uid:' + m.e.uid]));
+    drawPins(); drawSidebar();
+    status('Hidden. Press H to show it again.'); setTimeout(() => status(''), 3000);
+  });
   // another info box opened (a saved place): this one closes and the mission is no longer selected
   card.addEventListener('mm-close', () => { selected = null; document.querySelectorAll('.pin.sel, .row.sel').forEach(x => x.classList.remove('sel')); hideCard(); });
 
@@ -523,10 +549,90 @@
   });
   window.MMSidebar = { redraw: drawSidebar };
 
-  // ---------- setup dialog (home / work / calendar) ----------
+  // ---------- setup dialog: city, calendar, home and work ----------
   const dlg = $('setup');
   Lookup.attachSuggest($('in-home'));
   Lookup.attachSuggest($('in-work'));
+  const NEW_CITY = '__new__';
+  let builtCities = [];
+  async function loadCities(select = SLUG) {
+    try { builtCities = await fetch('/api/cities').then(r => r.json()); } catch { builtCities = [{ slug: SLUG, name: window.CITY.name }]; }
+    $('in-city').innerHTML = builtCities.map(c => `<option value="${esc(c.slug)}">${esc(c.name)}</option>`).join('') +
+      `<option value="${NEW_CITY}">+ Add another city…</option>`;
+    $('in-city').value = builtCities.some(c => c.slug === select) ? select : SLUG;
+    $('city-new').hidden = true;
+  }
+  $('in-city').addEventListener('change', () => {
+    $('city-new').hidden = $('in-city').value !== NEW_CITY;
+    if (!$('city-new').hidden) $('city-q').focus();
+  });
+
+  // a new city: search OpenStreetMap, pick the right match, then the builder runs on this computer
+  async function searchCity() {
+    const q = $('city-q').value.trim(), out = $('city-hits');
+    if (q.length < 2) { out.innerHTML = '<p>Type a city name first.</p>'; return; }
+    out.innerHTML = '<p>Searching…</p>';
+    try {
+      const r = await fetch('/api/city-search?q=' + encodeURIComponent(q));
+      if (!r.ok) throw new Error(await r.text());
+      const hits = await r.json();
+      out.innerHTML = hits.length ? hits.map((h, k) =>
+        `<button type="button" data-k="${k}"${h.tooBig ? ' disabled' : ''}>${esc(h.label)}` +
+        `<small>About ${h.km[0]} × ${h.km[1]} km${h.tooBig ? ' · too big: pick the city itself, not its region' : ' · build this city'}</small></button>`).join('')
+        : '<p>No city boundary found. Try adding the country, e.g. "Bath, England".</p>';
+      out._hits = hits;
+    } catch (e) { out.innerHTML = `<p>${esc(e.message || 'Search failed.')}</p>`; }
+  }
+  $('city-search').addEventListener('click', searchCity);
+  $('city-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); searchCity(); } });
+  $('city-hits').addEventListener('click', async ev => {
+    const b = ev.target.closest('button[data-k]');
+    if (!b) return;
+    const h = $('city-hits')._hits[+b.dataset.k];
+    const r = await fetch('/api/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ relation: h.relation, name: h.name }) });
+    if (!r.ok) { $('city-hits').innerHTML = `<p>${esc(await r.text())}</p>`; return; }
+    $('city-new').hidden = true; $('city-hits').innerHTML = '';
+    watchBuild();
+  });
+  let buildTimer = null;
+  async function watchBuild() {
+    clearTimeout(buildTimer);
+    let st;
+    try { st = await fetch('/api/build').then(r => r.json()); } catch { return; }
+    if (!st.running && !st.result) { $('city-build').hidden = true; return; }
+    $('city-build').hidden = false;
+    $('city-log').textContent = st.lines.join('\n');
+    $('city-log').scrollTop = 1e6;
+    if (st.running) {
+      $('city-build-title').textContent = `Building ${st.name}… (about 10–60 minutes; you can close this box and keep using the map)`;
+      buildTimer = setTimeout(watchBuild, 3000);
+    } else if (st.result.ok) {
+      $('city-build-title').textContent = `${st.name} is ready. It's selected above: press Save to switch to it.`;
+      await loadCities(st.result.slug);
+    } else {
+      const resumable = /same command again/.test(st.result.error);
+      $('city-build-title').textContent = resumable
+        ? `Building ${st.name} stopped: the free OpenStreetMap servers are busy. Search for it and pick it again later: it carries on where it stopped.`
+        : `Couldn't build ${st.name}. See the last lines below.`;
+    }
+  }
+
+  function drawHidden() {
+    const items = Object.entries(settings.hidden || {});
+    $('hidden-box').hidden = !items.length;
+    $('hidden-list').innerHTML = items.map(([k, v]) =>
+      `<div><span>${esc(v.title)} <small>(${esc(v.when)})</small></span><button type="button" data-unhide="${esc(k)}">Show</button></div>`).join('');
+  }
+  $('hidden-list').addEventListener('click', async ev => {
+    const b = ev.target.closest('button[data-unhide]');
+    if (!b) return;
+    delete settings.hidden[b.dataset.unhide];
+    await saveSettings();
+    drawHidden();
+    refresh();
+  });
+
   async function openSetup() {
     $('in-home').value = settings.home?.text || '';
     $('in-work').value = settings.work?.text || '';
@@ -534,18 +640,43 @@
     $('in-email').value = settings.email || '';
     $('in-demo').checked = !!settings.demo;
     $('setup-msg').textContent = '';
+    drawHidden();
     dlg.classList.add('open');
-    $('in-home').focus();
+    $('in-city').focus();
+    await loadCities();
+    watchBuild();
   }
   $('setup-cancel').addEventListener('click', () => dlg.classList.remove('open'));
   $('setup-form').addEventListener('submit', async ev => {
     ev.preventDefault();
     const msg = $('setup-msg');
-    msg.textContent = 'Checking addresses…';
+    const city = $('in-city').value;
+    if (city === NEW_CITY) { msg.textContent = 'Search for your city and pick it to build it, or choose a city from the list.'; return; }
+    const demo = $('in-demo').checked;
     const calendars = $('in-cal').value.split(/\s+/).map(x => x.trim()).filter(Boolean);
+    if (!calendars.length && !demo) { msg.textContent = 'Paste your calendar link (see "How do I get my calendar link?"), or tick demo events.'; $('in-cal').focus(); return; }
     const bad = calendars.find(x => !/^(https?|webcal):\/\//i.test(x));
-    if (bad) { msg.textContent = `"${bad.slice(0, 40)}" isn't a link. Paste the secret iCal address (starts with https://).`; return; }
-    const next = { ...settings, calendars, email: $('in-email').value.trim(), demo: $('in-demo').checked };
+    if (bad) { msg.textContent = `"${bad.slice(0, 40)}" isn't a link. Paste the private iCal address (starts with https:// or webcal://).`; return; }
+    // check each new link really is a calendar before saving it
+    if (!demo) {
+      const fresh = calendars.filter(x => !(settings.calendars || []).includes(x));
+      for (const [k, link] of fresh.entries()) {
+        msg.textContent = `Checking calendar link${fresh.length > 1 ? ` ${k + 1} of ${fresh.length}` : ''}…`;
+        try {
+          const r = await fetch('/api/ics?url=' + encodeURIComponent(link));
+          if (!r.ok) { msg.textContent = await r.text(); return; }
+        } catch { msg.textContent = "Couldn't reach the map's server. Is the start window still open?"; return; }
+      }
+    }
+    const next = { ...settings, calendars, email: $('in-email').value.trim(), demo };
+    if (city !== SLUG) {                       // another city: its own home and work (set them after switching)
+      settings = next;
+      await saveSettings();
+      localStorage.setItem('mm-city', city);
+      location.replace(location.pathname);
+      return;
+    }
+    msg.textContent = 'Checking addresses…';
     for (const k of ['home', 'work']) {
       const text = $('in-' + k).value.trim();
       if (!text) { next[k] = null; continue; }
@@ -557,8 +688,10 @@
       next[k] = { text, lat: r.lat, lon: r.lon };
     }
     settings = next;
+    localStorage.setItem('mm-city', SLUG);
     await saveSettings();
     dlg.classList.remove('open');
+    status('Loading your calendar…');
     refresh();
   });
 
@@ -574,8 +707,8 @@
       ensureSummaries();
       if (selected) { const again = missions.find(m => m.e.id === selected.e.id); again ? select(again, false) : hideCard(); }
     } catch (e) {
-      console.error(e);
-      status(e.code === 'no_calendar' ? 'No calendar yet: press H and paste your calendar link (or turn on demo events).' :
+      if (e.code !== 'no_calendar') console.error(e);
+      status(e.code === 'no_calendar' ? 'No calendar yet: press H to set up your map.' :
         e.code === 'ics' ? `Couldn't read a calendar link: ${e.message}` :
         location.protocol === 'file:' ? "Start the map with start.bat / start.sh (opening the file directly can't read calendars)." :
         'Could not read your calendar. Check the link in settings (H), then try again.');
@@ -632,7 +765,11 @@
     if (!settings.home && !settings.work && !(settings.calendars || []).length && !settings.demo) openSetup();
     status('Loading your calendar…');
     await refresh();
-    setInterval(refresh, 5 * 60 * 1000);
+    // re-read the calendar every 5 minutes, and whenever you come back to this tab (at most once a minute)
+    let lastRead = Date.now();
+    const reread = () => { lastRead = Date.now(); refresh(); };
+    setInterval(reread, 5 * 60 * 1000);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden && Date.now() - lastRead > 60 * 1000) reread(); });
     // every 30 s: anything that just ended loses its pin, and the next mission's ring moves on
     setInterval(() => {
       const now = new Date();

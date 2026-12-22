@@ -16,12 +16,13 @@
 
   // ---------- storage: one private document per place ----------
   let col = null;
-  const LS = 'mm-places';
+  const LS = 'mm-places:' + window.CITY.slug;     // each city keeps its own places
   let places = [];          // {id, name, cat, note, lat, lon}
   const markers = new Map();
   const localSave = () => { try { localStorage.setItem(LS, JSON.stringify(places)); } catch {} };
   async function load() {
-    try { places = JSON.parse(localStorage.getItem(LS) || '[]'); } catch { places = []; }
+    // places saved before each city had its own list belong to Auckland
+    try { places = JSON.parse(localStorage.getItem(LS) || (window.CITY.slug === 'auckland' && localStorage.getItem('mm-places')) || '[]'); } catch { places = []; }
     try {
       const [db, user] = await Promise.all([use('db'), use('user')]);
       if (db && user) {

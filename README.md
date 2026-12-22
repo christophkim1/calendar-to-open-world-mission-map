@@ -24,21 +24,22 @@ Read this first, so you know what it can and can't do.
 - Finds each event's place from its **street address** first, then from its **place name** ("Victoria Park", "Joe's Cafe").
 - Puts online meetings (Zoom, Meet, Teams) at **work on weekdays** and **home on weekends**; flights at the city's airport.
 - Lets you save permanent **places** (parks, beaches, the gym) and fix addresses it can't place.
+- Lets you **hide** an event (or every repeat of it) from the map, and show it again later.
 - Has a **demo mode** with a made-up week at real places in your city, for trying it or filming without showing your calendar.
 
 **Limits**
 
 | Area | Limit |
 |---|---|
-| **City size** | **City-sized areas only**: up to about **60 × 60 km**. Bigger areas are refused (they'd be too slow for the browser and too heavy for the free download servers). One city per build; you can build several. |
-| **Calendar** | **Read-only**, through your calendar's **private iCal link** (Google, Outlook, iCloud and most others). It can't create, edit or reply to events. |
-| **How fresh** | The map re-reads your calendar **every 5 minutes**. Your provider may take longer to update the iCal link itself (Google is usually minutes, sometimes longer). |
+| **City size** | **City-sized areas by default**: up to about **60 × 60 km**. The command-line builder can go bigger with `--force` (up to roughly 170 × 170 km; slow and large). One city per build; you can build several and switch between them. |
+| **Calendar** | **Read-only**, through your calendar's **private iCal link** (Google, Outlook, iCloud and most others). It can't create, edit or reply to events: add, move or delete them in your calendar app and the map follows. |
+| **How fresh** | The map re-reads your calendar **every 5 minutes** and whenever you switch back to its tab. Your provider may take longer to update the iCal link itself: Google is usually within minutes but can take up to several hours; Outlook and iCloud are similar. |
 | **Repeating events** | Daily, weekly (with days), monthly ("15th" or "3rd Friday") and yearly repeats, with end dates, counts, skipped and moved dates. Rare rules (e.g. "last weekday of the month" via BYSETPOS) aren't expanded. |
 | **Street addresses** | **New Zealand: excellent** (official LINZ data). **Elsewhere: as good as OpenStreetMap's addresses for your city**, which is very good in much of Europe and patchy in parts of the US, Asia and Australia. |
 | **Place names** | Only places mapped in OpenStreetMap. A name with several branches (a chain like "Starbucks") is never pinned; it goes to the sidebar instead. |
 | **Unclear addresses** | No suburb given and the same street exists in several suburbs: the event goes to **Confirmation needed** and you pick the suburb once. |
 | **Where it runs** | On your computer, at `http://localhost`. It isn't a public website. Designed for a desktop browser with a mouse (recent Chrome, Edge, Firefox or Safari); phones and touch screens work but aren't the focus. |
-| **Your data** | Settings, saved places and calendar links are stored **in your browser only**. Not synced between devices; clearing your browser data removes them. |
+| **Your data** | Settings, saved places, hidden events and calendar links are stored **in your browser only**. Not synced between devices; clearing your browser data removes them. Home, work and saved places are kept separately for each city. |
 | **Internet** | Needed for the calendar link, the map library and fonts. The map data itself is local. |
 | **Card sentences** | Each card shows a short built-in line per event type. No AI writing. |
 | **Building a city** | Needs Python 3.8+ and internet; takes **10–60 minutes** (mostly downloading from free OpenStreetMap servers, which are sometimes busy); uses about **20–80 MB** of disk per city. |
@@ -53,11 +54,11 @@ Read this first, so you know what it can and can't do.
    - Windows: double-click **`start.bat`**
    - Mac / Linux: run **`./start.sh`** in a terminal
    Your browser opens at `http://localhost:8080`. Keep the small window open while you use the map.
-4. **Set up** (the box that appears, or press **H** later):
-   - your **home** and **work** addresses (pick from the suggestions as you type),
-   - your **calendar link** (see below), or tick **Use demo events** to try it first.
-
-The example city is **Auckland, New Zealand**. To use your own city, [build it](#build-your-own-city) first.
+4. **Set up your map** (the box that appears, or press **H** later):
+   1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
+      and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
+   2. **Your calendar**: paste your private calendar link (required; see below). No link yet? Tick **demo events** to try it first.
+   3. **Home and work** (optional): pick from the suggestions as you type. Online meetings are pinned here.
 
 ## Your private calendar link
 
@@ -76,24 +77,27 @@ Paste one link per line to show several calendars together. Optionally add your 
 
 ## Build your own city
 
+**The easy way:** in the setup box (press **H**), choose **+ Add another city…**, type the city with its country
+(e.g. *Wellington City, New Zealand*), press **Search** and click the right match. The map shows its progress; when
+it's ready, it's in the city list: pick it and press **Save**. You can close the box and keep using the map
+while it builds.
+
+**From the command line** (more options):
+
 ```
 python builder/build_city.py --name "Wellington City, New Zealand"
 ```
 
 It finds the city's boundary on OpenStreetMap, downloads its roads, parks, beaches, coastline, place names and
-addresses, and writes `web/cities/<city>/`. Then open the map with that city:
-
-```
-python server.py --city wellington-city
-```
-
-…or set it as the default in `web/config.js`.
+addresses, and writes `web/cities/<city>/`. It then shows up in the setup box's city list. You can also open it
+directly with `python server.py --city wellington-city`, or make it the default in `web/config.js`.
 
 **Tips**
 - **Be specific**: `"Bath, England"`, `"Portland, Oregon"`. It lists the matches it found; if it picked the wrong one,
   run again with `--pick 2` (or `3`…), or use an exact OpenStreetMap boundary: `--relation 4266321`.
 - **Too big?** Choose the city or a district, not a region or metro area. (`--force` lets you try anyway, at your own risk.)
-- **Stopped halfway?** Run the same command again: finished downloads are kept in `cache/` and it carries on.
+- **Stopped halfway?** Run the same command again (or pick the city again in the setup box): finished downloads
+  are kept in `cache/` and it carries on.
 - **New Zealand**: for official addresses, download *NZ Addresses* from [LINZ](https://data.linz.govt.nz/layer/123113)
   (free account; Shapefile or CSV, WGS 84) and add `--linz-addresses path/to/the.zip`.
 - **No addresses where you live?** Add `--no-addresses`. Events are then placed by place name, and you can drop
@@ -114,16 +118,24 @@ Please be gentle with the free OpenStreetMap servers: build the cities you need,
 | **P** | Add a place by typing its address |
 | **Right-click** or the pink **+** | Add a place by clicking the map |
 | **R** / **V** | Recenter / switch 2D and 3D view |
-| **H** | Home, work and calendar settings |
+| **H** | Set up: city, calendar, home and work, hidden events |
 | **Esc** | Close whatever is open |
 
 Hover an icon for its info; click it for the full card and links. Ended events drop off the map automatically.
+
+**Hide an event**: click it, then **Hide from map** (or **Hide all repeats** for a repeating event). Hidden events
+are listed at the bottom of the setup box (**H**), where **Show** puts them back.
+
+**Your places** (the pink **+**): save spots you go to often, such as the gym, a favourite beach or a friend's house.
+They stay on the map all the time, separate from your calendar.
 
 ## Troubleshooting
 
 - **"Python isn't installed"**: install it from python.org (Windows: tick "Add python.exe to PATH"), then start again.
 - **"Port 8080 is busy"**: the map is probably already running. Or run `python server.py --port 8081`.
-- **"Couldn't read a calendar link"**: check you copied the *secret* iCal address, not the public or embed one.
+- **"That link didn't work"**: check you copied the whole *secret* iCal address, not the public or embed one.
+- **A change in my calendar isn't showing yet**: the map re-reads every 5 minutes, but your calendar service may take a
+  while to update the link (see *How fresh* above).
 - **An event isn't on the map**: open its group in the sidebar; the row says why (no location, several matches,
   address not found). Add the suburb to the event's location, or save the spot as a place.
 - **The map is blank**: make sure you started it with `start.bat` / `start.sh`, not by opening `index.html` directly.
@@ -132,9 +144,9 @@ Hover an icon for its info; click it for the full card and links. Ended events d
 
 ```
 start.bat, start.sh   start the map (they run server.py)
-server.py             tiny local web server; also fetches your iCal link for the page
+server.py             tiny local web server; fetches your iCal link for the page and runs city builds
 web/                  the map page (plain HTML, CSS and JavaScript, no build step)
-  config.js           which city opens by default
+  config.js           which city opens until you pick one
   cities/<city>/      one folder per city: city.js (settings), map/, places.json, addresses/
 builder/              build_city.py and helpers (Python standard library only)
 cache/                downloads kept while building (safe to delete)
