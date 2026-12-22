@@ -13,6 +13,22 @@ straight from your calendar provider to your browser.
 
 ---
 
+## Quick start guide (about 5 minutes)
+
+1. **Install Python** (free): <https://www.python.org/downloads/>. On Windows, tick **"Add python.exe to PATH"** in the installer.
+2. **Download this project**: the green **Code** button → **Download ZIP**, then unzip it. (Or `git clone` it.)
+3. **Start it**:
+   - Windows: double-click **`start.bat`**
+   - Mac / Linux: run **`./start.sh`** in a terminal
+   Your browser opens at `http://localhost:8080`. Keep the small window open while you use the map.
+4. **Set up your map** (the box that appears, or press **H** or the cog button later):
+   1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
+      and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
+   2. **Your calendar**: paste your private calendar link (required; see below). No link yet? Tick **demo events** to try it first.
+   3. **Home and work** (optional): pick from the suggestions as you type. Online meetings are pinned here.
+
+---
+
 ## Capabilities and limits
 
 Read this first, so you know what it can and can't do.
@@ -45,20 +61,6 @@ Read this first, so you know what it can and can't do.
 | **Building a city** | Needs Python 3.8+ and internet; takes **10–60 minutes** (mostly downloading from free OpenStreetMap servers, which are sometimes busy); uses about **20–80 MB** of disk per city. |
 
 ---
-
-## Quick start (about 5 minutes)
-
-1. **Install Python** (free): <https://www.python.org/downloads/>. On Windows, tick **"Add python.exe to PATH"** in the installer.
-2. **Download this project**: the green **Code** button → **Download ZIP**, then unzip it. (Or `git clone` it.)
-3. **Start it**:
-   - Windows: double-click **`start.bat`**
-   - Mac / Linux: run **`./start.sh`** in a terminal
-   Your browser opens at `http://localhost:8080`. Keep the small window open while you use the map.
-4. **Set up your map** (the box that appears, or press **H** or the cog button later):
-   1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
-      and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
-   2. **Your calendar**: paste your private calendar link (required; see below). No link yet? Tick **demo events** to try it first.
-   3. **Home and work** (optional): pick from the suggestions as you type. Online meetings are pinned here.
 
 ## Your private calendar link
 
