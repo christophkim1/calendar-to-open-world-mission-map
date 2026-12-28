@@ -646,7 +646,7 @@
       const slug = st.result.slug, first = announced !== slug, ready = `${st.place || st.name} is ready!`;
       if (slug === SLUG) { $('city-build').hidden = true; return; }       // already looking at it
       $('city-build-title').innerHTML = `<span class="ready">${esc(ready)}</span>`;
-      $('city-build-title').append(first ? " It's selected above: press Save to switch to it." : ' Choose it in the list above, then press Save.');
+      if (!first) $('city-build-title').append(' Choose it in the list above, then press Save.');
       $('city-log').textContent = '';
       if (!dlg.classList.contains('open')) {                              // box closed: say it over the map (click to open the box)
         if (sawRunning) { $('city-ready').textContent = ready; $('city-ready').hidden = false; }
