@@ -214,6 +214,7 @@ BUILD = Build()
 class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
     daemon_threads = True
     allow_reuse_address = True
+    request_queue_size = 128        # the map asks for many files at once; the default (5) can turn some away
 
 
 def main():

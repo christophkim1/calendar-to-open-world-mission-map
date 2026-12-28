@@ -618,17 +618,30 @@
       return;
     }
     const h = out._pick, km = +(b.dataset.km || 0), max = b.dataset.max === 'yes';
-    const r = await fetch('/api/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relation: h.relation, lat: h.lat, lon: h.lon, km, max, hours: h.maxHours, name: h.name, place: `${h.name}, ${h.label.split(',').pop().trim()}` }) });
-    if (!r.ok) { $('city-hits').innerHTML = `<p>${esc(await r.text())}</p>`; return; }
-    $('city-new').hidden = true; $('city-hits').innerHTML = '';
+    // show the box straight away, so there's never a blank while the build starts
+    out.innerHTML = ''; $('city-new').hidden = true;
+    $('city-build').hidden = false; $('city-log').textContent = ''; $('city-progress').textContent = '';
+    $('city-build-title').textContent = `Starting to build ${h.name}…`;
+    let problem = '';
+    try {
+      const r = await fetch('/api/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ relation: h.relation, lat: h.lat, lon: h.lon, km, max, hours: h.maxHours, name: h.name, place: `${h.name}, ${h.label.split(',').pop().trim()}` }) });
+      if (!r.ok) problem = await r.text();
+    } catch { problem = "Couldn't reach the map's own window (the black or Terminal one). Check it's still open, then try again."; }
+    if (problem) { $('city-build').hidden = true; $('city-new').hidden = false; out.innerHTML = `<p>${esc(problem)}</p>`; return; }
     watchBuild();
   });
   let buildTimer = null, sawRunning = false, announced = null;
   async function watchBuild() {
     clearTimeout(buildTimer);
     let st;
-    try { st = await fetch('/api/build').then(r => r.json()); } catch { return; }
+    try { st = await fetch('/api/build').then(r => r.json()); } catch {
+      // one missed check mustn't stop the progress display: keep what's shown and ask again
+      if ($('city-build').hidden) return;
+      $('city-progress').textContent = "Can't reach the map's own window right now. Checking again… (Is the black or Terminal window still open?)";
+      buildTimer = setTimeout(watchBuild, 3000);
+      return;
+    }
     if (!st.running && !st.result) { $('city-build').hidden = true; return; }
     $('city-build').hidden = false;
     // busy servers are explained in words below, not as technical "trying again" lines
@@ -636,6 +649,7 @@
     const secs = st.retry, wait = secs > 90 ? `${Math.round(secs / 60)} minutes` : `${secs} second${secs === 1 ? '' : 's'}`;
     $('city-progress').textContent = !st.running ? '' : [
       st.total && (st.done < st.total ? `${st.done} of ${st.total} downloads done.` : `All ${st.total} downloads done. Now drawing the map…`),
+      !st.total && !secs && 'Getting ready…',
       secs && `The map servers are busy. Still working: trying again ${secs < 0 ? 'now' : 'in ' + wait}.`].filter(Boolean).join(' ');
     $('city-log').scrollTop = 1e6;
     if (st.running) {
