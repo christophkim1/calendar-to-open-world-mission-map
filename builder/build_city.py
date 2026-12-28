@@ -3,6 +3,7 @@
 Examples
   python builder/build_city.py --name "Wellington City, New Zealand"
   python builder/build_city.py --name "Bath, England" --slug bath
+  python builder/build_city.py --name "Copenhagen, Denmark" --around 40      (a 40 x 40 km square round its centre)
   python builder/build_city.py --relation 4266321            (an OpenStreetMap boundary relation id)
   python builder/build_city.py --name "Auckland" --linz-addresses raw/lds-nz-addresses-SHP.zip
 
@@ -11,7 +12,8 @@ Made for city-sized areas (roughly up to 60 x 60 km). Larger areas are refused u
 """
 import argparse, glob, json, math, os, re, shutil, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (CACHE, WEB, Region, area_m2, coords, dp, city_boundaries, fetch_layer, log, overpass, write_json)
+from common import (CACHE, WEB, Region, area_m2, coords, dp, city_boundaries, fetch_layer, log, overpass,
+                    square, tiles, write_json)
 import land as landmod
 
 MAX_DEG2 = 0.45      # about 60 x 60 km at mid latitudes; bigger needs --force
@@ -61,17 +63,17 @@ def slugify(s):
 
 # ---------------------------------------------------------------- 1. the city boundary
 
-def find_relation(name, pick):
-    hits = city_boundaries(name)
+def find_city(name, pick, points):
+    hits = city_boundaries(name, points)
     if not hits:
         sys.exit(f'No city boundary found for "{name}". Try adding the country, e.g. "{name}, Germany", '
                  "or pass --relation with an OpenStreetMap relation id.")
     log("Matches (OpenStreetMap boundaries):")
     for i, h in enumerate(hits, 1):
-        log(f"  {i}. {h.get('display_name')}  [{h.get('category')}/{h.get('type')}, relation {h['osm_id']}]")
+        log(f"  {i}. {h.get('display_name')}  [{h.get('category')}/{h.get('type')}, {h.get('osm_type')} {h['osm_id']}]")
     h = hits[pick - 1]
     log(f"Using #{pick}. If that's the wrong place, run again with --pick <number> or --relation <id>.")
-    return h["osm_id"], h.get("name") or name.split(",")[0]
+    return h
 
 
 def other_city(slug, rel_id):
@@ -96,6 +98,24 @@ def load_boundary(rel_id, cache_dir):
 
 
 # ---------------------------------------------------------------- 2. map layers
+
+def in_ring(x, y, ring):
+    inside = False
+    for (ax, ay), (bx, by) in zip(ring, ring[1:]):
+        if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+            inside = not inside
+    return inside
+
+
+def mostly_sea(pts, land):
+    """True if over 30% of a shape is off the coast (marine reserves: painting them would turn the sea green)."""
+    xs, ys = [p[0] for p in pts], [p[1] for p in pts]
+    x0, y0, dx, dy = min(xs), min(ys), max(xs) - min(xs), max(ys) - min(ys)
+    test = [(x0 + dx * (i + 0.5) / 14, y0 + dy * (j + 0.5) / 14) for i in range(14) for j in range(14)]
+    test = [p for p in test if in_ring(*p, pts)]
+    sea = sum(not any(in_ring(*p, r) for r in land) for p in test)
+    return bool(test) and sea > 0.3 * len(test)
+
 
 def build_map(region, raw, out):
     w, s, e, n = region.bbox
@@ -132,6 +152,10 @@ def build_map(region, raw, out):
                 overview.append(feat("LineString", dp(p, 0.0002), props))
         count["roads"] += bool(pieces)
 
+    bw, bs, be, bn = region.bbox
+    land, _ = landmod.land_polygons([coords(e) for e in raw["coastline"] if e["type"] == "way"],
+                                    (bw - 0.03, bs - 0.03, be + 0.03, bn + 0.03))
+    land = [dp(r, 0.0001) for r in land]
     for kind, layer in (("green", "green"), ("beach", "beaches")):
         for el in raw[layer]:
             pts = coords(el)
@@ -146,6 +170,8 @@ def build_map(region, raw, out):
                 continue
             t = el["tags"]
             cls = GREEN_CLASS.get(t.get("leisure") or t.get("landuse") or t.get("natural"), "park") if kind == "green" else "sand"
+            if cls == "reserve" and mostly_sea(pts, land):
+                continue
             props = {"k": kind, "c": cls}
             if t.get("name") and a > 20000:
                 props["n"] = t["name"]
@@ -329,14 +355,14 @@ def build_addresses_linz(region, path, out):
 
 # ---------------------------------------------------------------- 5. city settings for the page
 
-def write_city(out, slug, name, region, airport, address_source, n_addresses):
+def write_city(out, slug, name, region, airport, address_source, n_addresses, km):
     w, s, e, n = region.bbox
     # starting view: the centre of the boundary, zoomed so the whole city fits a ~1400 px wide screen
     span = max(e - w, (n - s) * 1.6)
     zoom = round(max(8.5, min(13.5, math.log2(360 * 1400 / 512 / span) - 0.3)), 2)
     pad_x, pad_y = (e - w) * 0.35 + 0.1, (n - s) * 0.35 + 0.1
     city = {
-        "name": name, "slug": slug,
+        "name": name, "slug": slug, "area": f"{km[0]:.0f} × {km[1]:.0f} km",
         "center": [round((w + e) / 2, 5), round((s + n) / 2, 5)], "zoom": zoom,
         "minZoom": round(max(6, zoom - 2.5), 2),
         "bounds": [[round(w - pad_x, 4), round(s - pad_y, 4)], [round(e + pad_x, 4), round(n + pad_y, 4)]],
@@ -358,6 +384,9 @@ def main():
     g = ap.add_mutually_exclusive_group(required=True)
     g.add_argument("--name", help='city to search for, e.g. "Wellington City, New Zealand"')
     g.add_argument("--relation", type=int, help="OpenStreetMap boundary relation id")
+    g.add_argument("--center", help='build around this point, "lat,lon" (needs --around)')
+    ap.add_argument("--around", type=float, metavar="KM",
+                    help="map a square this many km wide round the city's centre, instead of its boundary (e.g. 40)")
     ap.add_argument("--pick", type=int, default=1, help="which search match to use (default 1)")
     ap.add_argument("--slug", help="folder name for this city (default: from the name)")
     ap.add_argument("--display-name", help="name shown on the map (default: from OpenStreetMap)")
@@ -366,18 +395,43 @@ def main():
     ap.add_argument("--force", action="store_true", help="allow areas larger than city size (slow, big files)")
     a = ap.parse_args()
 
+    if a.center and not a.around:
+        ap.error("--center needs --around, e.g. --around 40")
+    if a.relation and a.around:
+        ap.error("--around works with --name or --center, not --relation")
+    if a.around is not None and not 2 <= a.around <= 170:
+        ap.error("--around should be between 2 and 170 (km)")
+    box_rel = None
     if a.relation:
         rel_id, name = a.relation, None
+    elif a.center:
+        try:
+            lat, lon = (float(x) for x in a.center.split(","))
+        except ValueError:
+            ap.error('--center should look like "55.687,12.570"')
+        name = None
     else:
-        rel_id, name = find_relation(a.name, a.pick)
+        h = find_city(a.name, a.pick, bool(a.around))
+        rel_id, name = h["osm_id"], h.get("name") or a.name.split(",")[0]
+        lat, lon = float(h["lat"]), float(h["lon"])
+    if a.around:
+        box_rel = square(lat, lon, a.around)
+        rel_id = box_rel["id"]
     slug = a.slug or slugify(a.display_name or name or f"city-{rel_id}")
-    if not a.slug and other_city(slug, rel_id):
-        slug = f"{slug}-{rel_id}"              # two cities with one name (Portland, Portland): keep them apart
+    if not a.slug:                             # one name, two maps (Portland and Portland, or two sizes): keep them apart
+        base = slug
+        options = [base] + ([f"{base}-{a.around:g}km"] if a.around else []) + [f"{base}-{slugify(str(rel_id))}"]
+        slug = next((s for s in options if not other_city(s, rel_id)), options[-1])
     cache_dir = os.path.join(CACHE, slug)
     os.makedirs(cache_dir, exist_ok=True)
 
-    log(f"\n1/5  Boundary (OpenStreetMap relation {rel_id})")
-    rel = load_boundary(rel_id, cache_dir)
+    if box_rel:
+        log(f"\n1/5  Boundary ({a.around:g} x {a.around:g} km square round the centre)")
+        write_json(os.path.join(cache_dir, "boundary.json"), box_rel)
+        rel = box_rel
+    else:
+        log(f"\n1/5  Boundary (OpenStreetMap relation {rel_id})")
+        rel = load_boundary(rel_id, cache_dir)
     name = a.display_name or rel.get("tags", {}).get("name:en") or rel.get("tags", {}).get("name") or name
     region = Region(rel)
     w, s, e, n = region.bbox
@@ -393,10 +447,12 @@ def main():
     log("\n2/5  Downloading OpenStreetMap data (resumes if stopped; can take 10-60 minutes)")
     box = (w - 0.03, s - 0.03, e + 0.03, n + 0.03)
     want = [k for k in LAYERS if not (k == "addresses" and (a.linz_addresses or a.no_addresses))]
-    raw = {}
+    raw, before = {}, 0
+    parts = {k: sum(1 for _ in tiles(box, LAYERS[k][2])) for k in want}
     for k in want:
         body, out, size = LAYERS[k]
-        raw[k] = fetch_layer(cache_dir, k, body, out, box, size)
+        raw[k] = fetch_layer(cache_dir, k, body, out, box, size, before, sum(parts.values()))
+        before += parts[k]
 
     out = os.path.join(WEB, "cities", slug)
     os.makedirs(out, exist_ok=True)
@@ -416,7 +472,7 @@ def main():
             log("  Few addresses in OpenStreetMap here: most events will be placed by place name instead,\n"
                 "  and some will need you to drop the pin yourself.")
     log("\n5/5  City settings")
-    write_city(out, slug, name, region, airport, src, count)
+    write_city(out, slug, name, region, airport, src, count, km)
     total = sum(os.path.getsize(p) for p in glob.glob(os.path.join(out, "**", "*"), recursive=True) if os.path.isfile(p))
     log(f"\nDone: web/cities/{slug}/ ({total / 1e6:.0f} MB).")
     log(f'Open the map with  ?city={slug}  on the address, or set it as the default in web/config.js.')

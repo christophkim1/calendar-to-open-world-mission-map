@@ -41,7 +41,10 @@ def overpass(query, tries=12):
     for attempt in range(tries):
         url = OVERPASS[attempt % len(OVERPASS)]
         try:
-            return http_json(url, data)
+            res = http_json(url, data)
+            if "error" in res.get("remark", ""):           # a "successful" answer that was cut short: don't keep it
+                raise RuntimeError("answer cut short (busy)")
+            return res
         except Exception as e:
             reason = "busy" if "502" in str(e) or "504" in str(e) or "429" in str(e) or "Expecting value" in str(e) else str(e)
             if attempt == tries - 1:
@@ -60,9 +63,10 @@ def nominatim(q, limit=8):
     return http_json(url, timeout=60)
 
 
-def city_boundaries(q):
+def city_boundaries(q, points=False):
     """Boundaries (OpenStreetMap relations) matching a city name. Some cities are only a point, with the boundary
-    under another name ("Copenhagen" -> "Copenhagen Municipality"): then the boundary around that point is added."""
+    under another name ("Copenhagen" -> "Copenhagen Municipality"): then the boundary around that point is added.
+    With points=True, a city that has no boundary at all is returned as its point (enough for a square map)."""
     hits = nominatim(q)
     found = [h for h in hits if h.get("osm_type") == "relation"]
 
@@ -80,6 +84,11 @@ def city_boundaries(q):
             for h in more[:1]:
                 h["name"] = point.get("name") or parts[0]            # call it what people call it
                 found.insert(0, h)
+        for h in found:
+            if around(h, lat, lon):
+                h["lat"], h["lon"] = point["lat"], point["lon"]      # the city's real centre, not the outline's middle
+        if points and not any(around(h, lat, lon) for h in found):
+            found.insert(0, point)
     # "Copenhagen, Denmark" also matches a village in the Town of Denmark, New York: if some matches are in the
     # country that was typed, leave out the rest
     country = lambda h: h["display_name"].split(",")[-1].strip().lower()
@@ -98,7 +107,10 @@ def tiles(bbox, size):
             yield f"{s + r * dy:.5f},{w + c * dx:.5f},{s + (r + 1) * dy:.5f},{w + (c + 1) * dx:.5f}"
 
 
-def fetch_layer(cache_dir, name, body, out, bbox, size):
+ADDRESS_TAGS = ("addr:housenumber", "addr:street", "addr:suburb", "addr:city")
+
+
+def fetch_layer(cache_dir, name, body, out, bbox, size, before=0, total=0):
     """Download one OpenStreetMap layer tile by tile (resumable: finished tiles are kept in cache/)."""
     tile_dir = os.path.join(cache_dir, "tiles", name)
     os.makedirs(tile_dir, exist_ok=True)
@@ -115,8 +127,10 @@ def fetch_layer(cache_dir, name, body, out, bbox, size):
                 json.dump(res, f, separators=(",", ":"))
             time.sleep(1.5)
         for el in res.get("elements", []):
+            if name == "addresses":                 # big cities have millions: keep only what's used, to save memory
+                el["tags"] = {k: v for k, v in el.get("tags", {}).items() if k in ADDRESS_TAGS}
             seen[(el["type"], el["id"])] = el
-        log(f"  {name}: part {i}/{len(parts)}, {len(seen)} items")
+        log(f"  {name}: part {i}/{len(parts)}, {len(seen)} items" + (f" (download {before + i} of {total})" if total else ""))
     return list(seen.values())
 
 
@@ -212,15 +226,23 @@ class Region:
         self.edges = [list(zip(r, r[1:])) for r in self.rings]
         self.bbox = (min(b[0] for b in self.boxes), min(b[1] for b in self.boxes),
                      max(b[2] for b in self.boxes), max(b[3] for b in self.boxes))
+        # edges sorted into thin horizontal bands, so testing a point only looks at the few edges level with it
+        self.band = max((self.bbox[3] - self.bbox[1]) / 2000, 1e-9)
+        self.bands = {}
+        for edges in self.edges:
+            for a, b in edges:
+                lo, hi = sorted((a[1], b[1]))
+                for k in range(self._band(lo), self._band(hi) + 1):
+                    self.bands.setdefault(k, []).append((a, b))
+
+    def _band(self, y):
+        return math.floor((y - self.bbox[1]) / self.band)
 
     def contains(self, x, y):
         inside = False
-        for (x0, y0, x1, y1), edges in zip(self.boxes, self.edges):
-            if not (x0 <= x <= x1 and y0 <= y <= y1):
-                continue
-            for (ax, ay), (bx, by) in edges:
-                if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
-                    inside = not inside
+        for (ax, ay), (bx, by) in self.bands.get(self._band(y), ()):
+            if (ay > y) != (by > y) and x < ax + (y - ay) * (bx - ax) / (by - ay):
+                inside = not inside
         return inside
 
     def _crossing(self, p, q):
@@ -265,6 +287,15 @@ class Region:
         w, s, e, n = self.bbox
         outer = [(w - pad, s - pad), (e + pad, s - pad), (e + pad, n + pad), (w - pad, n + pad), (w - pad, s - pad)]
         return [outer] + self.rings
+
+
+def square(lat, lon, km):
+    """A boundary that is simply a square, km wide, around a point (same shape as an OpenStreetMap relation)."""
+    dy = km / 2 / 110.574
+    dx = km / 2 / (111.320 * math.cos(math.radians(lat)))
+    corners = [(-dx, -dy), (dx, -dy), (dx, dy), (-dx, dy), (-dx, -dy)]
+    return {"type": "square", "id": f"{lat:.3f},{lon:.3f},{km:g}km", "tags": {}, "members": [
+        {"type": "way", "role": "outer", "geometry": [{"lon": lon + x, "lat": lat + y} for x, y in corners]}]}
 
 
 def write_json(path, obj):

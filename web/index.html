@@ -275,13 +275,18 @@ body.revealing #card,body.revealing #pcard{display:none!important}
 #city-hits button small{display:block;opacity:.6}
 #city-hits button[disabled]{opacity:.45;cursor:default}
 #city-hits p{margin:0;font-size:14px;opacity:.75}
+#city-hits p.warn{opacity:1;padding:10px 12px;background:var(--pink);color:#000;font-weight:500}
+#setup-form .hint.wait{margin-top:10px;padding:8px 10px;border-left:3px solid var(--pink);background:#0d0f14;opacity:1}
+#city-hits p.which{opacity:1;font-weight:600}
 #city-build{margin:8px 0 0;padding:10px 12px;background:#0d0f14;border-left:3px solid var(--pink)}
 #city-build p{margin:0 0 6px;font-size:14px}
-/* "COPENHAGEN, DENMARK IS READY!": black on pink, in the setup box and (if that's closed) over the map */
-.ready{background:var(--pink);color:#000;font:700 20px/1.35 "Barlow Condensed",sans-serif;text-transform:uppercase;padding:2px 8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
-#city-ready{all:unset;position:fixed;z-index:6;left:50%;top:76px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;cursor:pointer;background:var(--pink);color:#000;font:700 24px/1.2 "Barlow Condensed",sans-serif;text-transform:uppercase;padding:8px 14px}
+/* "Copenhagen, Denmark is ready!": black on pink, in the setup box and (if that's closed) over the map */
+.ready{background:var(--pink);color:#000;font:700 20px/1.35 "Barlow Condensed",sans-serif;padding:2px 8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+#city-ready{all:unset;position:fixed;z-index:6;left:50%;top:76px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;cursor:pointer;background:var(--pink);color:#000;font:700 24px/1.2 "Barlow Condensed",sans-serif;padding:8px 14px}
 #city-ready[hidden]{display:none}
 #city-ready:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#city-progress{font-weight:600}
+#city-progress:empty{display:none}
 #city-log:empty{display:none}
 #city-log{margin:0;max-height:110px;overflow:auto;font:12px/1.35 Consolas,monospace;white-space:pre-wrap;opacity:.75}
 #setup-form details.how{margin:6px 0 0;font-size:13.5px;line-height:1.4}
@@ -345,11 +350,11 @@ body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#
     <div id="city-new" hidden>
       <label for="city-q">Enter both your CITY and COUNTRY (eg. Copenhagen, Denmark)</label>
       <div class="row-in"><input id="city-q" autocomplete="off" placeholder="e.g. Wellington City, New Zealand"><button type="button" id="city-search" class="small">Search</button></div>
-      <p class="hint">Some cities may not be compatible via OpenStreetMap.</p>
+      <p class="hint">Disclaimer: Some cities may not be compatible via OpenStreetMap.</p>
       <div id="city-hits" role="list"></div>
-      <p class="hint">City-sized areas only (about 60 × 60 km). Building a new city downloads its map from OpenStreetMap and takes about 10–60 minutes; while you wait, feel free to explore Auckland, New Zealand.</p>
+      <p class="hint wait"><b>Disclaimer: there may be a long waiting time.</b> Building a new city downloads its map from free OpenStreetMap servers shared by people all over the world. It usually takes 10–60 minutes, but can take hours when they're busy. The smallest size is recommended. While you wait, feel free to explore Auckland, New Zealand.</p>
     </div>
-    <div id="city-build" hidden><p id="city-build-title"></p><pre id="city-log"></pre></div>
+    <div id="city-build" hidden><p id="city-build-title"></p><p id="city-progress"></p><pre id="city-log"></pre></div>
 
     <h3 class="step"><span>2</span>Your calendar</h3>
     <label for="in-cal" class="required">Calendar link (required)</label>

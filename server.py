@@ -12,12 +12,13 @@ It also lets the setup screen add a new city: /api/cities lists the cities you h
 city up on OpenStreetMap, and /api/build runs builder/build_city.py in the background (one city at a time).
 Standard library only: nothing to install.
 """
-import argparse, http.server, json, math, os, re, socketserver, subprocess, sys, threading, urllib.error, urllib.parse, urllib.request, webbrowser
+import argparse, http.server, json, math, os, re, socketserver, subprocess, sys, threading, time, urllib.error, urllib.parse, urllib.request, webbrowser
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
 sys.path.insert(0, os.path.join(ROOT, "builder"))
-from common import city_boundaries   # noqa: E402  (the builder's polite OpenStreetMap search)
+from common import city_boundaries, tiles   # noqa: E402  (the builder's polite OpenStreetMap search)
+from build_city import HARD_DEG2, LAYERS
 MAX_BYTES = 20 * 1024 * 1024
 UA = "calendar-to-open-world-mission-map/1.0 (local calendar fetch)"
 
@@ -57,11 +58,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.fail(403, "Builds can only be started from the map itself.")
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000)) or b"{}")
-            rel, name = int(body["relation"]), str(body.get("name") or "").strip()[:80]
+            km = int(body.get("km") or 0)                        # 0: the city's own boundary; else a square this wide
+            if km not in (0, 40, 60):
+                raise ValueError
+            full = bool(body.get("max")) and not km              # the whole of a very big boundary: takes hours
+            hours = max(1, min(99, int(body.get("hours") or 1))) if full else 0
+            where = ["--relation", str(int(body["relation"]))] + (["--force"] if full else []) if not km else \
+                    [f"--center={float(body['lat']):.5f},{float(body['lon']):.5f}", "--around", str(km)]
+            name = str(body.get("name") or "").strip()[:80]
             place = str(body.get("place") or name).strip()[:120]      # "City, Country", shown when it's ready
         except (ValueError, KeyError, TypeError):
             return self.fail(400, "Pick a city first.")
-        err = BUILD.start(rel, name, place)
+        err = BUILD.start(where, name, place, km, hours)
         return self.fail(409, err) if err else self.json(BUILD.status())
 
     def city_search(self, text):
@@ -69,16 +77,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if len(text) < 2:
             return self.json([])
         try:
-            hits = city_boundaries(text)
+            hits = city_boundaries(text, points=True)
         except Exception as e:
             return self.fail(502, f"Couldn't search OpenStreetMap ({e}). Check your internet connection.")
         out = []
         for h in hits:
             bb = [float(x) for x in h.get("boundingbox", [0, 0, 0, 0])]     # south, north, west, east
             kmx = abs(bb[3] - bb[2]) * 111 * math.cos(math.radians((bb[0] + bb[1]) / 2)); kmy = abs(bb[1] - bb[0]) * 111
-            out.append({"relation": h["osm_id"], "name": h.get("name") or text.split(",")[0],
+            point = h.get("osm_type") != "relation"              # no outline: only the square sizes are possible
+            out.append({"relation": None if point else h["osm_id"], "lat": float(h["lat"]), "lon": float(h["lon"]), "name": h.get("name") or text.split(",")[0],
                         "label": h.get("display_name", ""), "km": [round(kmx), round(kmy)],
-                        "tooBig": kmx * kmy > 60 * 60 * 1.05})
+                        "tooBig": kmx * kmy > 60 * 60 * 1.05, "maxHours": max_hours(bb)})
         return self.json(out)
 
     def json(self, obj):
@@ -123,6 +132,16 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def max_hours(bb):
+    """Rough hours to build a whole boundary (south, north, west, east), or 0 if it's beyond the builder's limit.
+    Counts the downloads needed, at about 30 seconds each."""
+    s, n, w, e = bb
+    if (e - w) * (n - s) * math.cos(math.radians((s + n) / 2)) > HARD_DEG2:
+        return 0
+    box = (w - 0.03, s - 0.03, e + 0.03, n + 0.03)
+    return max(1, math.ceil(sum(sum(1 for _ in tiles(box, size)) for _, _, size in LAYERS.values()) * 30 / 3600))
+
+
 def cities():
     """The cities built so far: folders in web/cities/ that have a city.js."""
     out = []
@@ -131,8 +150,14 @@ def cities():
         path = os.path.join(base, slug, "city.js")
         if os.path.isfile(path):
             with open(path, encoding="utf-8") as f:
-                m = re.search(r'"name":\s*"((?:[^"\\]|\\.)*)"', f.read())
-            out.append({"slug": slug, "name": json.loads(f'"{m.group(1)}"') if m else slug})
+                text = f.read()
+            get = lambda key: (lambda m: json.loads(f'"{m.group(1)}"') if m else "")(
+                re.search(rf'"{key}":\s*"((?:[^"\\]|\\.)*)"', text))
+            out.append({"slug": slug, "name": get("name") or slug, "area": get("area")})
+    names = [c["name"] for c in out]
+    for c in out:                                                # the same city in two sizes: say which is which
+        if names.count(c["name"]) > 1 and c["area"]:
+            c["name"] += f" ({c['area']})"
     return out
 
 
@@ -140,17 +165,19 @@ class Build:
     """Runs builder/build_city.py for one city at a time and keeps the last lines it printed."""
     def __init__(self):
         self.lock = threading.Lock()
-        self.proc, self.name, self.place, self.lines, self.result = None, "", "", [], None
+        self.proc, self.name, self.place, self.km, self.hours, self.lines, self.result = None, "", "", 0, 0, [], None
+        self.done, self.total, self.retry_at = 0, 0, 0
 
-    def start(self, rel, name, place=""):
+    def start(self, where, name, place="", km=0, hours=0):
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 return f"Already building {self.name}. Wait for it to finish first."
-            args = [sys.executable, "-u", os.path.join(ROOT, "builder", "build_city.py"), "--relation", str(rel)]
+            args = [sys.executable, "-u", os.path.join(ROOT, "builder", "build_city.py"), *where]
             if name:
                 args += ["--display-name", name]
-            self.name, self.lines, self.result = name or f"relation {rel}", [], None
-            self.place = place or self.name
+            self.name, self.lines, self.result = name or "your city", [], None
+            self.done, self.total, self.retry_at = 0, 0, 0
+            self.place, self.km, self.hours = place or self.name, km, hours
             self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          text=True, encoding="utf-8", errors="replace", bufsize=1)
             threading.Thread(target=self.read, args=(self.proc,), daemon=True).start()
@@ -162,6 +189,11 @@ class Build:
             if line:
                 with self.lock:
                     self.lines = (self.lines + [line])[-200:]
+                    m = re.search(r"\(download (\d+) of (\d+)\)", line)
+                    if m:
+                        self.done, self.total = int(m.group(1)), int(m.group(2))
+                    m = re.search(r"trying again in (\d+)s$", line)      # the map servers are busy: when's the next try?
+                    self.retry_at = time.time() + int(m.group(1)) if m else 0
         code = proc.wait()
         with self.lock:
             done = next((re.search(r"web/cities/([^/]+)/", l) for l in reversed(self.lines) if l.startswith("Done:")), None)
@@ -171,7 +203,9 @@ class Build:
     def status(self):
         with self.lock:
             running = bool(self.proc and self.proc.poll() is None)
-            return {"running": running, "name": self.name, "place": self.place, "lines": self.lines[-8:], "result": None if running else self.result}
+            return {"running": running, "name": self.name, "place": self.place, "km": self.km, "hours": self.hours, "done": self.done, "total": self.total,
+                    "retry": (math.ceil(self.retry_at - time.time()) if self.retry_at > time.time() else -1)
+                    if running and self.retry_at else 0, "lines": self.lines[-8:], "result": None if running else self.result}
 
 
 BUILD = Build()

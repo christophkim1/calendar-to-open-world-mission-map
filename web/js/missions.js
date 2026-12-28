@@ -575,22 +575,51 @@
     try {
       const r = await fetch('/api/city-search?q=' + encodeURIComponent(q));
       if (!r.ok) throw new Error(await r.text());
-      const hits = await r.json();
+      const hits = (await r.json()).filter((h, k, all) => all.findIndex(x => x.label === h.label) === k);   // same text twice: keep the first
       out.innerHTML = hits.length ? hits.map((h, k) =>
-        `<button type="button" data-k="${k}"${h.tooBig ? ' disabled' : ''}>${esc(h.label)}` +
-        `<small>About ${h.km[0]} × ${h.km[1]} km${h.tooBig ? ' · too big: pick the city itself, not its region' : ' · build this city'}</small></button>`).join('')
-        : '<p>No city boundary found. Try adding the country, e.g. "Bath, England".</p>';
+        `<button type="button" data-k="${k}">${esc(h.label)}<small>Choose this city</small></button>`).join('')
+        : '<p>No city found. Try adding the country, e.g. "Bath, England".</p>';
       out._hits = hits;
     } catch (e) { out.innerHTML = `<p>${esc(e.message || 'Search failed.')}</p>`; }
   }
   $('city-search').addEventListener('click', searchCity);
   $('city-q').addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); searchCity(); } });
   $('city-hits').addEventListener('click', async ev => {
-    const b = ev.target.closest('button[data-k]');
+    const b = ev.target.closest('button');
     if (!b) return;
-    const h = $('city-hits')._hits[+b.dataset.k];
+    const out = $('city-hits');
+    if (b.dataset.max === 'ask') {                        // the whole of a very big city: say clearly what that means first
+      const h = out._pick;
+      out.innerHTML = `<p class="warn" role="alert"><b>Warning: this may take ${h.maxHours} hours or more.</b><br>` +
+        `The full area of ${esc(h.name)} is about ${h.km[0]} × ${h.km[1]} km. Keep the map's window open and the computer awake ` +
+        `the whole time. If it stops, pick it again and it carries on. This size is experimental: it needs a lot of memory and the map may feel slow.</p>` +
+        `<button type="button" data-max="yes">Build the maximum area<small>${h.maxHours} hours or more</small></button>` +
+        `<button type="button" data-k="${out._hits.indexOf(h)}">Go back<small>Choose a smaller, quicker size</small></button>`;
+      out.querySelector('[data-k]').focus();
+      return;
+    }
+    if (b.dataset.k) {                                    // a city: now pick how much of it to map
+      const h = out._pick = out._hits[+b.dataset.k];
+      const noOutline = h.relation === null, only = !noOutline && !h.tooBig;
+      // every size on offer, smallest area first: the smallest is recommended, the biggest is marked as slow
+      const own = `about ${h.km[0]} × ${h.km[1]} km`, area = h.km[0] * h.km[1];
+      const sizes = [
+        only && { area, data: 'data-km="0"', name: 'City only', time: area < 1600 ? 'about 10–60 minutes' : 'may take over 1 hour', note: `Its official boundary, ${own}` },
+        { area: 1600, data: 'data-km="40"', name: 'City and surrounds', time: 'may take up to 1 hour', note: '40 × 40 km around the centre' },
+        { area: 3600, data: 'data-km="60"', name: 'Wide area', time: 'may take over 1 hour', note: '60 × 60 km around the centre' },
+        !noOutline && h.tooBig && h.maxHours && { area, data: 'data-max="ask"', name: 'Maximum area', time: `may take ${h.maxHours} hours or more`,
+          note: `Experimental · its full official boundary, ${own}` },
+      ].filter(Boolean).sort((x, y) => x.area - y.area);
+      out.innerHTML = `<p class="which">How much of ${esc(h.name)}?</p>` + sizes.map((s, k) =>
+        `<button type="button" ${s.data}>${s.name}${k === 0 ? ' <b>(Recommended)</b>' : k === sizes.length - 1 ? ' <b>(Slow loading)</b>' : ''}` +
+        `<small>${s.note} · ${s.time}</small></button>`).join('') +
+        (only ? '' : `<p>"City only" isn't available: ${noOutline ? 'OpenStreetMap has no boundary for this city' : 'its official boundary is too big'}.</p>`);
+      out.querySelector('button').focus();
+      return;
+    }
+    const h = out._pick, km = +(b.dataset.km || 0), max = b.dataset.max === 'yes';
     const r = await fetch('/api/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relation: h.relation, name: h.name, place: `${h.name}, ${h.label.split(',').pop().trim()}` }) });
+      body: JSON.stringify({ relation: h.relation, lat: h.lat, lon: h.lon, km, max, hours: h.maxHours, name: h.name, place: `${h.name}, ${h.label.split(',').pop().trim()}` }) });
     if (!r.ok) { $('city-hits').innerHTML = `<p>${esc(await r.text())}</p>`; return; }
     $('city-new').hidden = true; $('city-hits').innerHTML = '';
     watchBuild();
@@ -602,11 +631,16 @@
     try { st = await fetch('/api/build').then(r => r.json()); } catch { return; }
     if (!st.running && !st.result) { $('city-build').hidden = true; return; }
     $('city-build').hidden = false;
-    $('city-log').textContent = st.lines.join('\n');
+    // busy servers are explained in words below, not as technical "trying again" lines
+    $('city-log').textContent = st.lines.filter(l => !st.running || !/trying again in \d+s$/.test(l)).join('\n');
+    const secs = st.retry, wait = secs > 90 ? `${Math.round(secs / 60)} minutes` : `${secs} second${secs === 1 ? '' : 's'}`;
+    $('city-progress').textContent = !st.running ? '' : [
+      st.total && (st.done < st.total ? `${st.done} of ${st.total} downloads done.` : `All ${st.total} downloads done. Now drawing the map…`),
+      secs && `The map servers are busy. Still working: trying again ${secs < 0 ? 'now' : 'in ' + wait}.`].filter(Boolean).join(' ');
     $('city-log').scrollTop = 1e6;
     if (st.running) {
       sawRunning = true;
-      $('city-build-title').textContent = `Building ${st.name}… (about 10–60 minutes; you can close this box and keep using the map)`;
+      $('city-build-title').textContent = `Building ${st.name}… (${st.hours ? `may take ${st.hours} hours or more` : st.km >= 60 ? 'may take over 1 hour' : st.km ? 'may take up to 1 hour' : 'about 10–60 minutes'}; longer if the map servers are busy; you can close this box). While you wait, feel free to explore ${SLUG === 'auckland' ? 'Auckland, New Zealand' : window.CITY.name}.`;
       buildTimer = setTimeout(watchBuild, 3000);
     } else if (st.result.ok) {
       const slug = st.result.slug, first = announced !== slug, ready = `${st.place || st.name} is ready!`;
@@ -621,7 +655,7 @@
     } else {
       const resumable = /same command again/.test(st.result.error);
       $('city-build-title').textContent = resumable
-        ? `Building ${st.name} stopped: the free OpenStreetMap servers are busy. Search for it and pick it again later: it carries on where it stopped.`
+        ? `Building ${st.name} stopped: the free OpenStreetMap servers are busy. Search for it and pick the same size again later: it carries on where it stopped.`
         : `Couldn't build ${st.name}. See the last lines below.`;
     }
   }

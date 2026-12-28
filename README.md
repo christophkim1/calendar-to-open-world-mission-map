@@ -31,7 +31,12 @@ straight from your calendar provider to your browser.
    To open the map again another day, just repeat this step.
 4. **Set up your map** (the box that appears, or press **H** or the cog button later):
    1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
-      and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
+      and pick it; it's built on your computer (see [Build your own city](#build-your-own-city)).
+
+      > **Disclaimer: there may be a long waiting time.** Building a new city downloads its map from free OpenStreetMap
+      > servers shared by people all over the world. It usually takes 10–60 minutes, but can take **hours** when they're
+      > busy. **The smallest size is recommended.** While you wait, you can explore Auckland.
+
    2. **Your calendar**: paste your private calendar link (required; see below). No link yet? Tick **demo events** to try it first.
    3. **Home and work** (optional): pick from the suggestions as you type. Online meetings are pinned here.
 
@@ -55,7 +60,7 @@ Read this first, so you know what it can and can't do.
 
 | Area | Limit |
 |---|---|
-| **City size** | **City-sized areas by default**: up to about **60 × 60 km**. The command-line builder can go bigger with `--force` (up to roughly 170 × 170 km; slow and large). One city per build; you can build several and switch between them. |
+| **City size** | **City-sized areas by default**: the official boundary, or a square of 40 × 40 or **60 × 60 km** around the centre. The command-line builder can go bigger with `--force` (up to roughly 170 × 170 km; slow and large). One city per build; you can build several and switch between them. |
 | **Calendar** | **Read-only**, through your calendar's **private iCal link** (Google, Outlook, iCloud and most others). It can't create, edit or reply to events: add, move or delete them in your calendar app and the map follows. |
 | **How fresh** | The map re-reads your calendar **every 5 minutes** and whenever you switch back to its tab. Your provider may take longer to update the iCal link itself: Google is usually within minutes but can take up to several hours; Outlook and iCloud are similar. |
 | **Repeating events** | Daily, weekly (with days), monthly ("15th" or "3rd Friday") and yearly repeats, with end dates, counts, skipped and moved dates. Rare rules (e.g. "last weekday of the month" via BYSETPOS) aren't expanded. |
@@ -66,7 +71,7 @@ Read this first, so you know what it can and can't do.
 | **Your data** | Settings, saved places, hidden events and calendar links are stored **in your browser only**. Not synced between devices; clearing your browser data removes them. Home, work and saved places are kept separately for each city. |
 | **Internet** | Needed for the calendar link, the map library and fonts. The map data itself is local. |
 | **Card sentences** | Each card shows a short built-in line per event type. No AI writing. |
-| **Building a city** | Needs Python 3.8+ and internet; takes **10–60 minutes** (mostly downloading from free OpenStreetMap servers, which are sometimes busy); uses about **20–80 MB** of disk per city. |
+| **Building a city** | Needs Python 3.8+ and internet; usually takes **10–60 minutes**, but can take **hours** when the free OpenStreetMap servers it downloads from are busy; uses about **20–80 MB** of disk per city. |
 
 ---
 
@@ -88,7 +93,17 @@ Paste one link per line to show several calendars together. Optionally add your 
 ## Build your own city
 
 **The easy way:** in the setup box (press **H**), choose **+ Add another city…**, type the city with its country
-(e.g. *Wellington City, New Zealand*), press **Search** and click the right match. The map shows its progress; when
+(e.g. *Wellington City, New Zealand*), press **Search** and click the right match. Then choose how much to map. The smallest
+is marked **(Recommended)** and the biggest **(Slow loading)**:
+
+- **City only**: the official city boundary (usually the quickest; some boundaries are much smaller than the built-up city)
+- **City and surrounds**: 40 × 40 km around the centre (may take up to 1 hour)
+- **Wide area**: 60 × 60 km around the centre (may take over 1 hour)
+- **Maximum area** (experimental): only offered for cities with a very big boundary, such as Melbourne (153 × 125 km). It maps all of
+  it, which can take **many hours**; you're warned with an estimate first. Keep the computer awake while it builds.
+
+**There may be a long waiting time.** These times are for when the map servers are quiet; when they're busy it can take
+hours. The setup box tells you when it's waiting for them, and it carries on by itself. The map shows its progress; when
 it's ready, it's in the city list: pick it and press **Save**. You can close the box and keep using the map
 while it builds.
 
@@ -101,6 +116,8 @@ python builder/build_city.py --name "Wellington City, New Zealand"
 It finds the city's boundary on OpenStreetMap, downloads its roads, parks, beaches, coastline, place names and
 addresses, and writes `web/cities/<city>/`. It then shows up in the setup box's city list. You can also open it
 directly with `python server.py --city wellington-city`, or make it the default in `web/config.js`.
+
+To map a square around the centre instead of the official boundary, add its width in km: `--around 40`.
 
 **Tips**
 - **Be specific**: `"Bath, England"`, `"Portland, Oregon"`. It lists the matches it found; if it picked the wrong one,
