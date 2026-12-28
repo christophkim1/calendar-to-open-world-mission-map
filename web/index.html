@@ -277,6 +277,12 @@ body.revealing #card,body.revealing #pcard{display:none!important}
 #city-hits p{margin:0;font-size:14px;opacity:.75}
 #city-build{margin:8px 0 0;padding:10px 12px;background:#0d0f14;border-left:3px solid var(--pink)}
 #city-build p{margin:0 0 6px;font-size:14px}
+/* "COPENHAGEN, DENMARK IS READY!": black on pink, in the setup box and (if that's closed) over the map */
+.ready{background:var(--pink);color:#000;font:700 20px/1.35 "Barlow Condensed",sans-serif;text-transform:uppercase;padding:2px 8px;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+#city-ready{all:unset;position:fixed;z-index:6;left:50%;top:76px;transform:translateX(-50%);max-width:calc(100vw - 32px);box-sizing:border-box;text-align:center;cursor:pointer;background:var(--pink);color:#000;font:700 24px/1.2 "Barlow Condensed",sans-serif;text-transform:uppercase;padding:8px 14px}
+#city-ready[hidden]{display:none}
+#city-ready:focus-visible{outline:2px solid #fff;outline-offset:3px}
+#city-log:empty{display:none}
 #city-log{margin:0;max-height:110px;overflow:auto;font:12px/1.35 Consolas,monospace;white-space:pre-wrap;opacity:.75}
 #setup-form details.how{margin:6px 0 0;font-size:13.5px;line-height:1.4}
 #setup-form details.how summary{cursor:pointer;color:var(--pink);font-weight:500}
@@ -296,7 +302,7 @@ body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#
 @media(max-height:640px) and (min-width:601px){#street{left:76px}}
 @media(max-width:600px){#side{width:100vw;padding-left:56px}#card{left:16px;right:16px;top:auto;bottom:16px;width:auto}}
 @media(prefers-reduced-motion:reduce){.pin.next .ring{animation:none;opacity:.8}#side{transition:none}}
-@media(max-width:600px){#status{bottom:76px;font-size:17px}#top{height:48px;padding:0 10px;gap:8px}#clock,#count{min-width:0;font-size:15px}#hints{display:none}#rail{top:60px;left:6px}#rail button{width:34px;height:34px}#street{left:50%;transform:translateX(-50%);bottom:28px}}
+@media(max-width:600px){#city-ready{top:auto;bottom:130px;font-size:20px}#status{bottom:76px;font-size:17px}#top{height:48px;padding:0 10px;gap:8px}#clock,#count{min-width:0;font-size:15px}#hints{display:none}#rail{top:60px;left:6px}#rail button{width:34px;height:34px}#street{left:50%;transform:translateX(-50%);bottom:28px}}
 @media(prefers-reduced-motion:reduce){#street{transition:none}}
 </style>
 </head>
@@ -310,6 +316,7 @@ body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#
 </header>
 
 <nav id="rail" class="hud" aria-label="Mission categories"></nav>
+<button type="button" id="city-ready" hidden></button>
 <button type="button" id="open-settings" class="hud" aria-label="Settings: city, calendar, home and work, hidden events"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a7.3 7.3 0 0 0-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.48.48 0 0 0 .12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7.3 7.3 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z"/></svg><span class="tip" aria-hidden="true">Settings</span></button>
 <button type="button" id="add-place" class="hud" aria-label="Add a place: save a spot you go to often (or right-click the map)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 3h4v7h7v4h-7v7h-4v-7H3v-4h7z"/></svg><span class="tip" aria-hidden="true">Add a place you go often</span></button>
 
@@ -336,8 +343,9 @@ body.touring #k-tour kbd{background:var(--pink);border-color:var(--pink);color:#
     <h3 class="step"><span>1</span>Your city</h3>
     <select id="in-city" aria-label="City"></select>
     <div id="city-new" hidden>
-      <label for="city-q">Which city? Add the country to be sure.</label>
+      <label for="city-q">Enter both your CITY and COUNTRY (eg. Copenhagen, Denmark)</label>
       <div class="row-in"><input id="city-q" autocomplete="off" placeholder="e.g. Wellington City, New Zealand"><button type="button" id="city-search" class="small">Search</button></div>
+      <p class="hint">Some cities may not be compatible via OpenStreetMap.</p>
       <div id="city-hits" role="list"></div>
       <p class="hint">City-sized areas only (about 60 × 60 km). Building a new city downloads its map from OpenStreetMap and takes about 10–60 minutes; while you wait, feel free to explore Auckland, New Zealand.</p>
     </div>

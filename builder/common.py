@@ -55,9 +55,36 @@ def overpass(query, tries=12):
 def nominatim(q, limit=8):
     """Search OpenStreetMap's place search (Nominatim). Max 1 request a second, per its usage policy."""
     url = "https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode(
-        {"q": q, "format": "jsonv2", "limit": limit, "addressdetails": 0})
+        {"q": q, "format": "jsonv2", "limit": limit, "addressdetails": 0, "accept-language": "en"})
     time.sleep(1.1)
     return http_json(url, timeout=60)
+
+
+def city_boundaries(q):
+    """Boundaries (OpenStreetMap relations) matching a city name. Some cities are only a point, with the boundary
+    under another name ("Copenhagen" -> "Copenhagen Municipality"): then the boundary around that point is added."""
+    hits = nominatim(q)
+    found = [h for h in hits if h.get("osm_type") == "relation"]
+
+    def around(h, lat, lon):
+        s, n, w, e = (float(x) for x in h["boundingbox"])
+        return s <= lat <= n and w <= lon <= e
+
+    point = next((h for h in hits if h.get("osm_type") == "node" and h.get("category") == "place"
+                  and h.get("type") in ("city", "town")), None)
+    if point:
+        lat, lon = float(point["lat"]), float(point["lon"])
+        parts = [x.strip() for x in point["display_name"].split(",")]
+        if len(parts) > 2 and not any(around(h, lat, lon) for h in found):
+            more = [h for h in nominatim(f"{parts[1]}, {parts[-1]}") if h.get("osm_type") == "relation" and around(h, lat, lon)]
+            for h in more[:1]:
+                h["name"] = point.get("name") or parts[0]            # call it what people call it
+                found.insert(0, h)
+    # "Copenhagen, Denmark" also matches a village in the Town of Denmark, New York: if some matches are in the
+    # country that was typed, leave out the rest
+    country = lambda h: h["display_name"].split(",")[-1].strip().lower()
+    typed = q.split(",")[-1].strip().lower()
+    return [h for h in found if country(h) == typed] or found
 
 
 def tiles(bbox, size):
@@ -174,7 +201,9 @@ class Region:
 
     def __init__(self, relation):
         ways = [[(round(g["lon"], 6), round(g["lat"], 6)) for g in m["geometry"]]
-                for m in relation["members"] if m["type"] == "way" and m.get("role") in ("outer", "inner", "")]
+                for m in relation["members"] if m["type"] == "way" and m.get("role") in ("outer", "")]
+        # "inner" outlines are left out on purpose: a separate town surrounded by the city (Frederiksberg in
+        # Copenhagen, Vatican City in Rome) belongs on the map, rather than being a hole drawn as sea
         self.rings = stitch(ways)
         if not self.rings:
             raise ValueError("The boundary has no closed outline in OpenStreetMap.")

@@ -17,7 +17,7 @@ import argparse, http.server, json, math, os, re, socketserver, subprocess, sys,
 ROOT = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(ROOT, "web")
 sys.path.insert(0, os.path.join(ROOT, "builder"))
-from common import nominatim   # noqa: E402  (the builder's polite OpenStreetMap search)
+from common import city_boundaries   # noqa: E402  (the builder's polite OpenStreetMap search)
 MAX_BYTES = 20 * 1024 * 1024
 UA = "calendar-to-open-world-mission-map/1.0 (local calendar fetch)"
 
@@ -58,9 +58,10 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 10000)) or b"{}")
             rel, name = int(body["relation"]), str(body.get("name") or "").strip()[:80]
+            place = str(body.get("place") or name).strip()[:120]      # "City, Country", shown when it's ready
         except (ValueError, KeyError, TypeError):
             return self.fail(400, "Pick a city first.")
-        err = BUILD.start(rel, name)
+        err = BUILD.start(rel, name, place)
         return self.fail(409, err) if err else self.json(BUILD.status())
 
     def city_search(self, text):
@@ -68,7 +69,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if len(text) < 2:
             return self.json([])
         try:
-            hits = [h for h in nominatim(text) if h.get("osm_type") == "relation"]
+            hits = city_boundaries(text)
         except Exception as e:
             return self.fail(502, f"Couldn't search OpenStreetMap ({e}). Check your internet connection.")
         out = []
@@ -139,9 +140,9 @@ class Build:
     """Runs builder/build_city.py for one city at a time and keeps the last lines it printed."""
     def __init__(self):
         self.lock = threading.Lock()
-        self.proc, self.name, self.lines, self.result = None, "", [], None
+        self.proc, self.name, self.place, self.lines, self.result = None, "", "", [], None
 
-    def start(self, rel, name):
+    def start(self, rel, name, place=""):
         with self.lock:
             if self.proc and self.proc.poll() is None:
                 return f"Already building {self.name}. Wait for it to finish first."
@@ -149,6 +150,7 @@ class Build:
             if name:
                 args += ["--display-name", name]
             self.name, self.lines, self.result = name or f"relation {rel}", [], None
+            self.place = place or self.name
             self.proc = subprocess.Popen(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                          text=True, encoding="utf-8", errors="replace", bufsize=1)
             threading.Thread(target=self.read, args=(self.proc,), daemon=True).start()
@@ -169,7 +171,7 @@ class Build:
     def status(self):
         with self.lock:
             running = bool(self.proc and self.proc.poll() is None)
-            return {"running": running, "name": self.name, "lines": self.lines[-8:], "result": None if running else self.result}
+            return {"running": running, "name": self.name, "place": self.place, "lines": self.lines[-8:], "result": None if running else self.result}
 
 
 BUILD = Build()

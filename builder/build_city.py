@@ -11,7 +11,7 @@ Made for city-sized areas (roughly up to 60 x 60 km). Larger areas are refused u
 """
 import argparse, glob, json, math, os, re, shutil, sys, unicodedata
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from common import (CACHE, WEB, Region, area_m2, coords, dp, fetch_layer, log, nominatim, overpass, write_json)
+from common import (CACHE, WEB, Region, area_m2, coords, dp, city_boundaries, fetch_layer, log, overpass, write_json)
 import land as landmod
 
 MAX_DEG2 = 0.45      # about 60 x 60 km at mid latitudes; bigger needs --force
@@ -62,7 +62,7 @@ def slugify(s):
 # ---------------------------------------------------------------- 1. the city boundary
 
 def find_relation(name, pick):
-    hits = [h for h in nominatim(name) if h.get("osm_type") == "relation"]
+    hits = city_boundaries(name)
     if not hits:
         sys.exit(f'No city boundary found for "{name}". Try adding the country, e.g. "{name}, Germany", '
                  "or pass --relation with an OpenStreetMap relation id.")
@@ -72,6 +72,15 @@ def find_relation(name, pick):
     h = hits[pick - 1]
     log(f"Using #{pick}. If that's the wrong place, run again with --pick <number> or --relation <id>.")
     return h["osm_id"], h.get("name") or name.split(",")[0]
+
+
+def other_city(slug, rel_id):
+    """True if the downloads kept under this name are for a different boundary."""
+    path = os.path.join(CACHE, slug, "boundary.json")
+    if not os.path.exists(path):
+        return False
+    with open(path, encoding="utf-8") as f:
+        return json.load(f).get("id") != rel_id
 
 
 def load_boundary(rel_id, cache_dir):
@@ -362,6 +371,8 @@ def main():
     else:
         rel_id, name = find_relation(a.name, a.pick)
     slug = a.slug or slugify(a.display_name or name or f"city-{rel_id}")
+    if not a.slug and other_city(slug, rel_id):
+        slug = f"{slug}-{rel_id}"              # two cities with one name (Portland, Portland): keep them apart
     cache_dir = os.path.join(CACHE, slug)
     os.makedirs(cache_dir, exist_ok=True)
 

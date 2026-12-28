@@ -590,12 +590,12 @@
     if (!b) return;
     const h = $('city-hits')._hits[+b.dataset.k];
     const r = await fetch('/api/build', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ relation: h.relation, name: h.name }) });
+      body: JSON.stringify({ relation: h.relation, name: h.name, place: `${h.name}, ${h.label.split(',').pop().trim()}` }) });
     if (!r.ok) { $('city-hits').innerHTML = `<p>${esc(await r.text())}</p>`; return; }
     $('city-new').hidden = true; $('city-hits').innerHTML = '';
     watchBuild();
   });
-  let buildTimer = null;
+  let buildTimer = null, sawRunning = false, announced = null;
   async function watchBuild() {
     clearTimeout(buildTimer);
     let st;
@@ -605,11 +605,19 @@
     $('city-log').textContent = st.lines.join('\n');
     $('city-log').scrollTop = 1e6;
     if (st.running) {
+      sawRunning = true;
       $('city-build-title').textContent = `Building ${st.name}… (about 10–60 minutes; you can close this box and keep using the map)`;
       buildTimer = setTimeout(watchBuild, 3000);
     } else if (st.result.ok) {
-      $('city-build-title').textContent = `${st.name} is ready. It's selected above: press Save to switch to it.`;
-      await loadCities(st.result.slug);
+      const slug = st.result.slug, first = announced !== slug, ready = `${st.place || st.name} is ready!`;
+      if (slug === SLUG) { $('city-build').hidden = true; return; }       // already looking at it
+      $('city-build-title').innerHTML = `<span class="ready">${esc(ready)}</span>`;
+      $('city-build-title').append(first ? " It's selected above: press Save to switch to it." : ' Choose it in the list above, then press Save.');
+      $('city-log').textContent = '';
+      if (!dlg.classList.contains('open')) {                              // box closed: say it over the map (click to open the box)
+        if (sawRunning) { $('city-ready').textContent = ready; $('city-ready').hidden = false; }
+      } else { announced = slug; await loadCities(first ? slug : $('in-city').value); }
+      sawRunning = false;
     } else {
       const resumable = /same command again/.test(st.result.error);
       $('city-build-title').textContent = resumable
@@ -642,11 +650,14 @@
     $('setup-msg').textContent = '';
     drawHidden();
     dlg.classList.add('open');
+    $('city-ready').hidden = true;
     $('in-city').focus();
     await loadCities();
     watchBuild();
   }
   $('open-settings').addEventListener('click', openSetup);
+  $('city-ready').addEventListener('click', openSetup);
+  watchBuild();                                  // a build may still be running from before a reload
   $('setup-cancel').addEventListener('click', () => dlg.classList.remove('open'));
   $('setup-form').addEventListener('submit', async ev => {
     ev.preventDefault();
