@@ -18,9 +18,17 @@ straight from your calendar provider to your browser.
 1. **Install Python** (free): <https://www.python.org/downloads/>. On Windows, tick **"Add python.exe to PATH"** in the installer.
 2. **Download this project**: the green **Code** button → **Download ZIP**, then unzip it. (Or `git clone` it.)
 3. **Start it**:
-   - Windows: double-click **`start.bat`**
-   - Mac / Linux: run **`./start.sh`** in a terminal
-   Your browser opens at `http://localhost:8080`. Keep the small window open while you use the map.
+   - **Windows**: open the unzipped folder and double-click **`start.bat`**.
+   - **Mac**:
+     1. Open **Terminal**: press **Cmd + Space**, type `terminal` and press **Enter**.
+     2. Type `bash` and then a **space**. Don't press Enter yet.
+     3. In Finder, open the unzipped folder and **drag the `start.sh` file into the Terminal window**.
+        Its location fills in by itself, something like `bash /Users/you/Downloads/.../start.sh`.
+     4. Click the Terminal window and press **Enter**.
+   - **Linux**: the same as Mac, using your own terminal app and file manager.
+
+   Your browser opens at `http://localhost:8080`. Keep the Terminal (or black) window open while you use the map.
+   To open the map again another day, just repeat this step.
 4. **Set up your map** (the box that appears, or press **H** or the cog button later):
    1. **Your city**: Auckland comes ready to use. For another city choose **+ Add another city…**, search for it
       and pick it; it's built on your computer (10–60 minutes; see [Build your own city](#build-your-own-city)).
@@ -134,6 +142,10 @@ They stay on the map all the time, separate from your calendar.
 ## Troubleshooting
 
 - **"Python isn't installed"**: install it from python.org (Windows: tick "Add python.exe to PATH"), then start again.
+- **Mac: "No such file or directory"**: the file's location didn't come through. Type `bash` and a space again, drag
+  `start.sh` in from Finder, then press Enter.
+- **Mac: "CERTIFICATE_VERIFY_FAILED"** when you add your calendar or a city: in Finder, open **Applications**, then the
+  **Python** folder, and double-click **Install Certificates.command**. Then start the map again.
 - **"Port 8080 is busy"**: the map is probably already running. Or run `python server.py --port 8081`.
 - **"That link didn't work"**: check you copied the whole *secret* iCal address, not the public or embed one.
 - **A change in my calendar isn't showing yet**: the map re-reads every 5 minutes, but your calendar service may take a
